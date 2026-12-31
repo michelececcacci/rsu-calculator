@@ -6,6 +6,30 @@ from src.fx_rate_calculator import FxRateCalculator
 
 
 class TestFxRateCalculator(unittest.TestCase):
+    def test_missing_date_uses_next_published_rate_and_warns(self) -> None:
+        calc = FxRateCalculator()
+
+        # Both weekend dates use Monday, even when Friday is closer.
+        for requested_date in ("2026-09-19", "2026-09-20"):
+            with self.subTest(requested_date=requested_date):
+                with self.assertLogs("src.fx_rate_calculator", level="WARNING") as logs:
+                    rate = calc.get_rate("USD", requested_date)
+
+                self.assertEqual(rate, Decimal("1.149"))
+                self.assertEqual(
+                    logs.records[0].getMessage(),
+                    f"No FX rate available for USD on {requested_date}. Using the next "
+                    "available rate from 2026-09-21 (1.149 USD per EUR).",
+                )
+
+    def test_dates_outside_spreadsheet_range_raise(self) -> None:
+        calc = FxRateCalculator()
+
+        for requested_date in ("2016-01-03", "2100-01-01"):
+            with self.subTest(requested_date=requested_date):
+                with self.assertRaisesRegex(ValueError, "No FX rate available for USD"):
+                    calc.get_rate("USD", requested_date)
+
     def test_real_file_has_usd_decimal_rates(self) -> None:
         calc = FxRateCalculator()  # Uses the default XLS asset
         self.assertIn("USD", calc.currencies)
