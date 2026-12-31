@@ -104,7 +104,8 @@ class FxRateCalculator:
             ValueError: If the currency is not found or no rate is available for the date.
         """
         code = self._ensure_currency(currency)
-        target_ts = self._to_timestamp(target_date).normalize().tz_localize(None)
+        # Schwab CSV dates already parse as midnight without a timezone.
+        target_ts = self._to_timestamp(target_date)
 
         if target_ts in self._rates.index:
             rate = self._rates.loc[target_ts, code]
