@@ -1,3 +1,4 @@
+import logging
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -7,6 +8,7 @@ import pandas as pd
 
 # Default path to the FX rates file, relative to the project root
 DEFAULT_FX_RATES_PATH = Path(__file__).parent.parent / "assets" / "fxrates.xls"
+logger = logging.getLogger(__name__)
 
 
 class FxRateCalculator:
@@ -88,6 +90,9 @@ class FxRateCalculator:
     def get_rate(self, currency: str, target_date: Union[str, date, datetime]) -> Decimal:
         """Get the EUR→currency exchange rate for the given date.
 
+        For a missing quote within the spreadsheet's date range, use the next
+        available quote for that currency and log a warning.
+
         Args:
             currency: Currency code (e.g. 'USD', 'CHF', 'GBP').
             target_date: The date to look up.
@@ -99,14 +104,31 @@ class FxRateCalculator:
             ValueError: If the currency is not found or no rate is available for the date.
         """
         code = self._ensure_currency(currency)
-        target_ts = self._to_timestamp(target_date)
+        target_ts = self._to_timestamp(target_date).normalize().tz_localize(None)
 
         if target_ts in self._rates.index:
             rate = self._rates.loc[target_ts, code]
             if rate is not None:
                 return rate
 
+        first_date, last_date = self.date_range
+        if first_date <= target_ts < last_date:
+            later_rates = self._rates.loc[target_ts:, code].dropna()
+            if not later_rates.empty:
+                used_date = later_rates.index[0]
+                rate = later_rates.iloc[0]
+                logger.warning(
+                    "No FX rate available for %s on %s. Using the next available "
+                    "rate from %s (%s %s per EUR).",
+                    code,
+                    target_ts.date(),
+                    used_date.date(),
+                    rate,
+                    code,
+                )
+                return rate
+
         raise ValueError(
             f"No FX rate available for {code} on {target_ts.date()}. "
-            f"Data covers {self.date_range[0].date()} to {self.date_range[1].date()}."
+            f"Data covers {first_date.date()} to {last_date.date()}."
         )
